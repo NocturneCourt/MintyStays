@@ -58,3 +58,15 @@ test("anonymous contribution API sets a session cookie and blocks duplicates", a
     persisted: false,
   });
 });
+
+test("a dispute limit explains when to retry and keeps the note", async ({ page }) => {
+  await page.goto("/listings/lisbon-art-stay-hotel-apartments-1");
+  await page.route("**/api/contributions", (route) => route.fulfill({ status: 429 }));
+  await page.getByLabel("Dispute weak").check();
+  await page.getByLabel("Optional note").fill("The AC struggled in the afternoon.");
+  await page.getByRole("button", { name: "Send report" }).click();
+  await expect(page.getByRole("status")).toContainText("24-hour dispute limit");
+  await expect(page.getByLabel("Optional note")).toHaveValue(
+    "The AC struggled in the afternoon.",
+  );
+});

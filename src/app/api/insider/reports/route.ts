@@ -1,8 +1,6 @@
-import { eq } from "drizzle-orm";
 import { getServerSession } from "next-auth/next";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { listings } from "@/db/schema";
 import { buildAuthOptions } from "@/lib/auth/authOptions";
 import { isAuthEnabled } from "@/lib/auth/featureFlag";
 import { toAuthPrincipal } from "@/lib/auth/roles";
@@ -39,22 +37,16 @@ export async function POST(request: NextRequest) {
     }
 
     const { db } = await import("@/db/client");
-    const [listing] = await db
-      .select({ id: listings.id })
-      .from(listings)
-      .where(eq(listings.id, parsed.data.listingId))
-      .limit(1);
-
-    if (!listing) {
-      return NextResponse.json({ error: "Listing not found" }, { status: 404 });
-    }
-
     const result = await submitInsiderReport(db, {
       listingId: parsed.data.listingId,
       userId: principal.userId,
       vote: parsed.data.vote,
       comment: parsed.data.comment,
     });
+
+    if (result.status === "not_found") {
+      return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+    }
 
     return NextResponse.json(
       {

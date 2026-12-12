@@ -1,17 +1,13 @@
-import {
-  ServiceUnavailableError,
-  shouldFailClosedOnDbError,
-} from "@/lib/http/errors";
+import { cache } from "react";
+import { ServiceUnavailableError, shouldFailClosedOnDbError } from "@/lib/http/errors";
 import { getSeedCity } from "@/lib/listings/seedData";
 
-export async function getActiveCity() {
+export const getActiveCity = cache(async function getActiveCity() {
   const launchCitySlug = process.env.LAUNCH_CITY_SLUG ?? "lisbon";
 
   if (!process.env.DATABASE_URL) {
     if (shouldFailClosedOnDbError()) {
-      throw new ServiceUnavailableError(
-        "DATABASE_URL is required in production",
-      );
+      throw new ServiceUnavailableError("DATABASE_URL is required in production");
     }
 
     const city = getSeedCity();
@@ -58,8 +54,6 @@ export async function getActiveCity() {
     }
 
     console.error("Active city database query failed", error);
-    throw new ServiceUnavailableError(
-      "City data is temporarily unavailable",
-    );
+    throw new ServiceUnavailableError("City data is temporarily unavailable");
   }
-}
+});

@@ -15,11 +15,13 @@ export function ListingCard({
   selected,
   onSelect,
   cardRef,
+  detailQuery = "",
 }: {
   listing: PublicListing;
   selected: boolean;
   onSelect: () => void;
   cardRef?: Ref<HTMLElement>;
+  detailQuery?: string;
 }) {
   const cardStyle = getCardStyle(listing);
 
@@ -74,7 +76,11 @@ export function ListingCard({
         <ScoreRows listing={listing} />
         <p className="evidence">{listing.evidenceSummary}</p>
       </button>
-      <Link className="detail-link" href={`/listings/${listing.id}`}>
+      <Link
+        className="detail-link"
+        href={`/listings/${listing.id}${detailQuery ? `?${detailQuery}` : ""}`}
+        onClick={onSelect}
+      >
         View detail
         <ArrowRight size={15} aria-hidden="true" />
       </Link>
@@ -101,6 +107,6 @@ function formatAcType(acType: NonNullable<PublicListing["acType"]>) {
     case "portable":
       return "Portable";
     case "none":
-      return "None";
+      return "No";
   }
 }

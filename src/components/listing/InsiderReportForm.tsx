@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { PublicListing } from "@/lib/listings/types";
 
@@ -11,6 +12,7 @@ type SubmissionState =
   | { kind: "error"; message: string };
 
 export function InsiderReportForm({ listingId }: { listingId: PublicListing["id"] }) {
+  const router = useRouter();
   const [vote, setVote] = useState("confirm_cold");
   const [comment, setComment] = useState("");
   const [state, setState] = useState<SubmissionState>({
@@ -59,6 +61,7 @@ export function InsiderReportForm({ listingId }: { listingId: PublicListing["id"
             : "Insider dispute recorded for cooling review.",
       });
       setComment("");
+      router.refresh();
     } catch {
       setState({
         kind: "error",

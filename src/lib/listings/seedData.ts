@@ -75,8 +75,7 @@ export function getSeedListings(): PublicListing[] {
       }),
       trustTier,
       evidenceSummary:
-        listing.evidenceSummary ??
-        "Cooling evidence exists for this seed listing, but no summary was provided.",
+        listing.evidenceSummary?.trim() || "No cooling summary is available yet.",
       reviewCountAnalyzed: coolingExcerpts.length,
     };
   });
@@ -85,9 +84,7 @@ export function getSeedListings(): PublicListing[] {
 function isPublicSeedListing(listing: (typeof seed.listings)[number]) {
   return Boolean(
     listing.evidenceSummary?.trim() ||
-    listing.reviewExcerpts.some((excerpt) =>
-      mentionsCoolingVocabulary(excerpt.text),
-    ) ||
+    listing.reviewExcerpts.some((excerpt) => mentionsCoolingVocabulary(excerpt.text)) ||
     listing.editorial?.handpicked ||
     (listing.editorial?.editorVerified && listing.editorial.editorScore),
   );

@@ -1,3 +1,5 @@
+"use client";
+
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import type { ListingFilters } from "@/lib/listings/listingFilters";
@@ -5,6 +7,11 @@ import type { ListingFilters } from "@/lib/listings/listingFilters";
 export function MapFilters({ filters }: { filters: ListingFilters }) {
   return (
     <form className="filter-bar" action="/" aria-label="Listing filters">
+      {filters.bounds
+        ? Object.entries(filters.bounds).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))
+        : null}
       <label className="filter-field">
         <span>Min Guest Signal</span>
         <input
@@ -38,7 +45,11 @@ export function MapFilters({ filters }: { filters: ListingFilters }) {
         <SlidersHorizontal size={15} aria-hidden="true" />
         Apply
       </button>
-      <Link className="filter-reset" href="/">
+      <Link
+        className="filter-reset"
+        href="/"
+        onClick={(event) => event.currentTarget.closest("form")?.reset()}
+      >
         <RotateCcw size={15} aria-hidden="true" />
         Reset
       </Link>

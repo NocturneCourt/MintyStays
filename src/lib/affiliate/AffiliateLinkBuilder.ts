@@ -23,6 +23,16 @@ export class AffiliateUrlNotAllowedError extends Error {
   }
 }
 
+export function bookingDestination(baseUrl?: string) {
+  if (!baseUrl || !isAllowedAffiliateUrl(baseUrl)) return undefined;
+  const hostname = new URL(baseUrl).hostname;
+  if (hostname === "booking.com" || hostname.endsWith(".booking.com"))
+    return "Booking.com";
+  if (hostname === "airbnb.com" || hostname.endsWith(".airbnb.com")) return "Airbnb";
+  if (hostname === "trivago.com" || hostname.endsWith(".trivago.com")) return "Trivago";
+  return "booking site";
+}
+
 export function isAllowedAffiliateUrl(baseUrl: string): boolean {
   try {
     const url = new URL(baseUrl);

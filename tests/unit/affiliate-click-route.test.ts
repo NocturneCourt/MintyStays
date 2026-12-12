@@ -34,6 +34,28 @@ describe("GET /api/affiliate-click", () => {
     expect(location).toContain("utm_source=mintystays");
   });
 
+  it("keeps the Booking.com partner ID off other providers", async () => {
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("AFFILIATE_DEFAULT_PROVIDER", "booking");
+    vi.stubEnv("AFFILIATE_BOOKING_PARTNER_ID", "booking-only");
+    vi.doMock("@/lib/listings/getListingDetail", () => ({
+      getListingDetail: vi.fn().mockResolvedValue({
+        id: "rental",
+        affiliateUrl: "https://www.airbnb.com/rooms/123",
+      }),
+    }));
+    const { GET } = await import("@/app/api/affiliate-click/route");
+    const response = await GET(
+      new Request("http://localhost/api/affiliate-click?id=rental"),
+    );
+    expect(response.status).toBe(307);
+    const url = new URL(response.headers.get("location")!);
+    expect(url.hostname).toBe("www.airbnb.com");
+    expect(url.searchParams.get("utm_source")).toBe("mintystays");
+    expect(url.searchParams.has("aid")).toBe(false);
+    expect(url.searchParams.has("partner_id")).toBe(false);
+  });
+
   it("rejects malicious affiliate hosts with 400", async () => {
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("NODE_ENV", "test");

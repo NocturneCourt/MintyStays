@@ -28,8 +28,7 @@ export function mapDbListingToPublicListing(listing: Listing): PublicListing {
     }),
     trustTier: listing.trustTier,
     evidenceSummary:
-      listing.evidenceSummary ??
-      "Cooling evidence exists for this listing, but no summary was provided.",
+      listing.evidenceSummary?.trim() || "No cooling summary is available yet.",
     reviewCountAnalyzed: listing.reviewCountAnalyzed,
   };
 }

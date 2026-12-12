@@ -6,6 +6,47 @@ import { ManualImportAdapter } from "@/lib/sources/ManualImportAdapter";
 import { seedListingSchema } from "@/lib/sources/ListingSourceAdapter";
 
 describe("ManualImportAdapter", () => {
+  it.each(["2026-02-29", "2026-04-31", "2026-13-01", "0000-01-01"])(
+    "rejects impossible calendar date %s for evidence and review dates",
+    (date) => {
+      const listing = {
+        citySlug: "lisbon",
+        name: "Date test",
+        type: "hotel",
+        lat: 38.7,
+        lng: -9.1,
+        source: "manual",
+      };
+      expect(
+        seedListingSchema.safeParse({
+          ...listing,
+          evidenceSource: { observedAt: date },
+        }).success,
+      ).toBe(false);
+      expect(
+        seedListingSchema.safeParse({
+          ...listing,
+          reviewExcerpts: [{ text: "Cold room", authoredAt: date }],
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts leap-day dates and keeps URLs optional for research drafts", () => {
+    const result = seedListingSchema.parse({
+      citySlug: "lisbon",
+      name: "Date test",
+      type: "hotel",
+      lat: 38.7,
+      lng: -9.1,
+      source: "manual",
+      evidenceSource: { observedAt: "2024-02-29" },
+      reviewExcerpts: [{ text: "Cold room", authoredAt: "2024-02-29" }],
+    });
+    expect(result.sourceUrl).toBeUndefined();
+    expect(result.reviewExcerpts[0].authoredAt).toBe("2024-02-29");
+  });
+
   it("imports JSON seed files with city metadata and Booking-backed rows", async () => {
     const adapter = new ManualImportAdapter();
     const listings = await adapter.importCity({

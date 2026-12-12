@@ -33,6 +33,86 @@ const validListing: SeedListing = {
 };
 
 describe("validateSeedListings", () => {
+  it("rejects missing or duplicate import keys even with distinct names and labels", () => {
+    const result = validateSeedListings([
+      validListing,
+      { ...validListing, name: "Duplicate", source: "other-label" },
+      { ...validListing, name: "Missing", sourceUrl: undefined },
+    ]);
+    expect(result.errors.map((issue) => issue.code)).toEqual([
+      "listing.duplicate_source_url",
+      "listing.missing_source_url",
+    ]);
+  });
+
+  it("requires cooling reviews and counts evidence-backed listings accordingly", () => {
+    const result = validateSeedListings([
+      {
+        ...validListing,
+        evidenceSummary: undefined,
+        reviewExcerpts: [{ text: "Breakfast was excellent." }],
+      },
+      {
+        ...validListing,
+        name: "Cooling evidence",
+        sourceUrl: "https://www.booking.com/hotel/pt/test-0.html",
+        evidenceSummary: undefined,
+      },
+      {
+        ...validListing,
+        name: "Summary evidence",
+        sourceUrl: "https://www.booking.com/hotel/pt/test-1.html",
+        reviewExcerpts: [],
+      },
+    ]);
+    expect(result.errors.map((issue) => issue.code)).toEqual(["listing.empty_pin"]);
+    expect(result.evidenceBackedListingCount).toBe(2);
+    expect(result.reviewExcerptCount).toBe(4);
+  });
+
+  it("retains raw-copy protections for non-cooling reviews", () => {
+    const result = validateSeedListings([
+      {
+        ...validListing,
+        editorial: { handpicked: true },
+        evidenceSummary: undefined,
+        reviewExcerpts: [{ text: '"Breakfast was excellent."' }],
+      },
+    ]);
+    expect(result.warnings.map((issue) => issue.code)).toContain(
+      "evidence.possible_raw_copy",
+    );
+  });
+
+  it("counts only valid editorial status as editorial evidence", () => {
+    const result = validateSeedListings([
+      { ...validListing, editorial: { editorVerified: true } },
+      {
+        ...validListing,
+        name: "Score only",
+        sourceUrl: "https://www.booking.com/hotel/pt/test-2.html",
+        editorial: { editorScore: "verified_cold" },
+      },
+      {
+        ...validListing,
+        name: "Handpicked",
+        sourceUrl: "https://www.booking.com/hotel/pt/test-3.html",
+        editorial: { handpicked: true },
+      },
+      {
+        ...validListing,
+        name: "Verified",
+        sourceUrl: "https://www.booking.com/hotel/pt/test-4.html",
+        editorial: { editorVerified: true, editorScore: "verified_cold" },
+      },
+    ]);
+    expect(result.editorialListingCount).toBe(2);
+    expect(result.errors.map((issue) => issue.code)).toEqual([
+      "editorial.verified_without_score",
+      "editorial.score_without_verification",
+    ]);
+  });
+
   it("accepts the launch seed file", async () => {
     const listings = await new ManualImportAdapter().importCity({
       citySlug: "lisbon",

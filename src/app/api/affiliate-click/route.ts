@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   AffiliateUrlNotAllowedError,
+  bookingDestination,
   buildAffiliateLink,
 } from "@/lib/affiliate/AffiliateLinkBuilder";
 import { getListingDetail } from "@/lib/listings/getListingDetail";
@@ -29,10 +30,11 @@ export async function GET(request: Request) {
       trackedUrl = buildAffiliateLink({
         baseUrl: listing.affiliateUrl,
         provider:
-          process.env.AFFILIATE_DEFAULT_PROVIDER === "booking"
-            ? "booking"
-            : "generic",
-        partnerId: process.env.AFFILIATE_BOOKING_PARTNER_ID,
+          process.env.AFFILIATE_DEFAULT_PROVIDER === "booking" ? "booking" : "generic",
+        partnerId:
+          bookingDestination(listing.affiliateUrl) === "Booking.com"
+            ? process.env.AFFILIATE_BOOKING_PARTNER_ID
+            : undefined,
         campaign: process.env.LAUNCH_CITY_SLUG ?? "launch_city",
       });
     } catch (error) {
@@ -52,10 +54,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(trackedUrl);
   } catch (error) {
     if (isServiceUnavailableError(error)) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode },
-      );
+      return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
     throw error;
   }

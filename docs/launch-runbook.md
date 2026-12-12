@@ -52,6 +52,14 @@ This runbook covers the day-one public deploy for `mintystays.com` with
    Restore the migration-only command after confirming all six listings were
    imported. Do not keep automatic reseeding enabled on subsequent releases.
 
+   With `NODE_ENV=production` or `RAILWAY_ENVIRONMENT_NAME=production`, the
+   default seed only creates a new city. An existing city, including an inactive
+   one, is skipped atomically. To apply a reviewed update, validate it with
+   `pnpm seed:validate -- path/to/reviewed.json --strict`, then run
+   `pnpm db:seed -- path/to/reviewed.json`. Each listing needs a unique
+   `sourceUrl` within the import. An explicit file can update the city and
+   listing metadata. Check its activation flag before applying it.
+
 6. Open `https://mintystays.com` and verify the Lisbon map, listing cards,
    detail pages, anonymous report form, and affiliate redirects.
 
@@ -75,6 +83,10 @@ classifications, refresh stored scores without importing or extracting again:
 DATABASE_URL="$DATABASE_URL" LAUNCH_CITY_SLUG=lisbon pnpm signals:recompute
 ```
 
+New database extraction jobs commit classifications and the refreshed score
+together per listing. Retry a failed job with the same extraction version.
+Completed reviews are skipped. Older partial runs may still need the refresh above.
+
 Each listing refresh is transactional and preserves editorial fields. The command
 is safe to rerun if interrupted. The October 3, 2026 correction limits text-based
 broken-AC penalties to negative signals, as specified in the implementation plan.
@@ -87,7 +99,11 @@ PLAYWRIGHT_BASE_URL=https://mintystays.com pnpm test:e2e
 ```
 
 An external base URL selects the read-only deployed suite. It discovers database
-listing IDs and verifies health, public pages, detail metadata, and mobile layout.
+listing IDs and verifies health, public pages, detail metadata, sitemap entries,
+and mobile layout. Readiness requires an active launch city. For GitHub releases,
+set `EXPECTED_REVISION=$(git rev-parse HEAD)` on the smoke command to compare
+the deployed `/api/health` revision with the intended commit. The field is
+omitted when Railway does not provide a full Git commit hash.
 The local suite exercises writes against disposable data only.
 
 ## Local Railway-Like Verification

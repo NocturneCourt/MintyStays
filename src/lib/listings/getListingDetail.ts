@@ -1,6 +1,7 @@
-import { and, eq, ne, or, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ServiceUnavailableError, shouldFailClosedOnDbError } from "@/lib/http/errors";
 import { mapDbListingToPublicListing } from "./mapDbListing";
+import { publicListingCondition } from "./publicVisibility";
 import { getSeedListings } from "./seedData";
 
 export async function getListingDetail(id: string) {
@@ -17,25 +18,14 @@ export async function getListingDetail(id: string) {
   }
 
   try {
-    const [{ db }, { cities, listings }] = await Promise.all([
+    const [{ db }, { listings }] = await Promise.all([
       import("@/db/client"),
       import("@/db/schema"),
     ]);
     const [listing] = await db
       .select()
       .from(listings)
-      .where(
-        and(
-          eq(listings.id, id),
-          eq(listings.status, "active"),
-          sql`${listings.cityId} IN (SELECT ${cities.id} FROM ${cities} WHERE ${cities.slug} = ${process.env.LAUNCH_CITY_SLUG ?? "lisbon"} AND ${cities.isActive} = true)`,
-          or(
-            sql`${listings.evidenceSummary} IS NOT NULL AND btrim(${listings.evidenceSummary}) <> ''`,
-            sql`${listings.reviewCountAnalyzed} > 0`,
-            ne(listings.trustTier, "unverified"),
-          ),
-        ),
-      )
+      .where(and(eq(listings.id, id), publicListingCondition()))
       .limit(1);
 
     if (listing) {

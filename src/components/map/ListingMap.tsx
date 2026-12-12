@@ -51,8 +51,17 @@ export function ListingMap({
     }
     const map = mapRef.current;
     map.addControl(new NavigationControl(), "top-right");
-    const handleMapError = () => setMapError(true);
-    const handleMapLoad = () => setMapReady(true);
+    const handleMapError = () => {
+      // A single missing tile or glyph should not disable an otherwise usable map.
+      if (!map.getStyle()) {
+        setMapReady(false);
+        setMapError(true);
+      }
+    };
+    const handleMapLoad = () => {
+      setMapError(false);
+      setMapReady(true);
+    };
     map.on("error", handleMapError);
     map.on("load", handleMapLoad);
 
@@ -154,6 +163,7 @@ export function ListingMap({
       <div className="static-pin-layer" aria-label="Map pins">
         {listings.map((listing) => {
           const position = positions[listing.id];
+          const hidden = !position || mapError;
           const pin = getPinPresentation(listing);
           const positionStyle = position
             ? {
@@ -176,8 +186,13 @@ export function ListingMap({
               style={{
                 ...positionStyle,
                 ...pin.style,
+                visibility: hidden ? "hidden" : "visible",
               }}
               aria-label={getPinAriaLabel(listing, pin.kind)}
+              aria-pressed={listing.id === selectedId}
+              aria-hidden={hidden}
+              disabled={hidden}
+              tabIndex={hidden ? -1 : 0}
               onClick={() => onSelect(listing.id)}
             >
               {pin.kind === "guest" ? (
@@ -241,11 +256,19 @@ function getDeconflictedPositions(
 
   for (const listing of listings) {
     const point = map.project([listing.lng, listing.lat]);
+    if (point.x < 0 || point.x > width || point.y < 0 || point.y > height) continue;
     const offset = findPinOffset(point.x, point.y, placed, safeAreas);
     const position = {
       left: point.x + offset.left,
       top: point.y + offset.top,
     };
+    if (
+      position.left < 25 ||
+      position.left > width - 25 ||
+      position.top < 20 ||
+      position.top > height - 20
+    )
+      continue;
     positions[listing.id] = position;
     placed.push(position);
   }

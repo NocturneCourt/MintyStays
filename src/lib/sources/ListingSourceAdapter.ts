@@ -17,13 +17,14 @@ const cityMetadataSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+const calendarDateSchema = z.iso
+  .date({ error: "Use a valid calendar date in YYYY-MM-DD format" })
+  .refine((value) => !value.startsWith("0000-"), "Year must be greater than zero");
+
 const evidenceSourceSchema = z.object({
   label: z.string().trim().min(1).max(160).optional(),
   url: httpUrlSchema.optional(),
-  observedAt: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD for observedAt")
-    .optional(),
+  observedAt: calendarDateSchema.optional(),
   paraphrased: z.boolean().optional(),
 });
 
@@ -36,10 +37,7 @@ const reviewExcerptSchema = z.preprocess(
   (value) => (typeof value === "string" ? { text: value } : value),
   z.object({
     text: z.string().trim().min(1).max(4_000),
-    authoredAt: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD for authoredAt")
-      .optional(),
+    authoredAt: calendarDateSchema.optional(),
   }),
 );
 

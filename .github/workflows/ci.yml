@@ -46,6 +46,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=high
+
       - name: Install browser
         run: pnpm exec playwright install --with-deps chrome
 
@@ -77,3 +80,10 @@ jobs:
 
       - name: Browser smoke
         run: CI=1 pnpm test:e2e
+
+      - name: Auth-enabled route checks
+        env:
+          DATABASE_URL: postgres://mintystays:mintystays@127.0.0.1:5432/mintystays_test
+          AUTH_ENABLED: "true"
+          NEXTAUTH_URL: http://127.0.0.1:3000
+        run: AUTH_SECRET="$(openssl rand -hex 32)" pnpm exec playwright test tests/e2e/auth-enabled-flows.spec.ts

@@ -7,9 +7,11 @@ import { buildAuthOptions } from "@/lib/auth/authOptions";
 import { isAuthEnabled } from "@/lib/auth/featureFlag";
 import { canAccessEditor, canAccessInsider } from "@/lib/auth/roles";
 import { getListingDetail } from "@/lib/listings/getListingDetail";
+import { buildFilterQuery, parseListingFilters } from "@/lib/listings/listingFilters";
 
 type ListingDetailPageProps = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 const loadListing = cache(getListingDetail);
@@ -33,7 +35,10 @@ export async function generateMetadata({
   };
 }
 
-export default async function ListingDetailPage({ params }: ListingDetailPageProps) {
+export default async function ListingDetailPage({
+  params,
+  searchParams,
+}: ListingDetailPageProps) {
   const { id } = await params;
   const listing = await loadListing(id);
 
@@ -42,8 +47,14 @@ export default async function ListingDetailPage({ params }: ListingDetailPagePro
   }
 
   const authState = await getAuthState();
+  const query = new URLSearchParams(
+    buildFilterQuery(parseListingFilters(await searchParams)),
+  );
+  query.set("selected", listing.id);
 
-  return <ListingDetail listing={listing} authState={authState} />;
+  return (
+    <ListingDetail listing={listing} authState={authState} mapHref={`/?${query}`} />
+  );
 }
 
 async function getAuthState() {

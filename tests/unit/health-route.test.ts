@@ -8,6 +8,7 @@ afterEach(() => {
 
 describe("GET /api/health", () => {
   it("reports healthy when env is valid and no DB is required", async () => {
+    vi.stubEnv("RAILWAY_GIT_COMMIT_SHA", "a".repeat(40));
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("AUTH_ENABLED", "false");
@@ -19,18 +20,23 @@ describe("GET /api/health", () => {
 
     expect(response.status).toBe(200);
     expect(body.ok).toBe(true);
+    expect(body.revision).toBe("a".repeat(40));
     expect(body.databaseConfigured).toBe(false);
     expect(body.database.ok).toBe(true);
   });
 
-  it("reports healthy when the serving schema is initialized", async () => {
+  it("requires the active launch city and serving schema", async () => {
     vi.stubEnv("DATABASE_URL", "postgres://localhost:1/mintystays");
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("AUTH_ENABLED", "false");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://mintystays.com");
 
-    const limit = vi.fn().mockResolvedValue([]);
-    const from = vi.fn((_table: unknown) => ({ limit }));
+    vi.stubEnv("RAILWAY_GIT_COMMIT_SHA", "invalid value");
+    const limit = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "city" }])
+      .mockResolvedValue([]);
+    const from = vi.fn((_table: unknown) => ({ where: () => ({ limit }), limit }));
     const db = { select: vi.fn(() => ({ from })) };
     vi.doMock("@/db/client", () => ({
       db,
@@ -44,10 +50,12 @@ describe("GET /api/health", () => {
     expect(response.status).toBe(200);
     expect(body.ok).toBe(true);
     expect(body.database.ok).toBe(true);
+    expect(body.revision).toBeUndefined();
     expect(db.select).toHaveBeenCalledTimes(2);
     expect(from.mock.calls.map(([table]) => table)).toEqual([cities, listings]);
     expect(limit).toHaveBeenCalledTimes(2);
-    expect(limit).toHaveBeenCalledWith(0);
+    expect(limit).toHaveBeenNthCalledWith(1, 1);
+    expect(limit).toHaveBeenNthCalledWith(2, 0);
   });
 
   it("returns 503 for a missing serving column without exposing database details", async () => {
@@ -58,6 +66,7 @@ describe("GET /api/health", () => {
 
     const { listings } = await import("@/db/schema");
     const from = vi.fn((table: unknown) => ({
+      where: () => ({ limit: async () => [{ id: "city" }] }),
       limit: vi.fn().mockImplementation(() => {
         if (table === listings) {
           throw new Error(

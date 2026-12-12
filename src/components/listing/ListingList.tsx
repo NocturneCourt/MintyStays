@@ -8,10 +8,12 @@ export function ListingList({
   listings,
   selectedId,
   onSelect,
+  detailQuery = "",
 }: {
   listings: PublicListing[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  detailQuery?: string;
 }) {
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const hasMounted = useRef(false);
@@ -19,7 +21,7 @@ export function ListingList({
   useEffect(() => {
     if (!hasMounted.current) {
       hasMounted.current = true;
-      return;
+      if (selectedId === listings[0]?.id) return;
     }
 
     if (!selectedId) return;
@@ -33,7 +35,7 @@ export function ListingList({
       behavior: prefersReducedMotion ? "auto" : "smooth",
       block: "nearest",
     });
-  }, [selectedId]);
+  }, [selectedId, listings]);
 
   if (!listings.length) {
     return (
@@ -51,6 +53,7 @@ export function ListingList({
           listing={listing}
           selected={listing.id === selectedId}
           onSelect={() => onSelect(listing.id)}
+          detailQuery={detailQuery}
           cardRef={(element) => {
             if (element) {
               cardRefs.current.set(listing.id, element);

@@ -3,7 +3,7 @@ import { Snowflake } from "lucide-react";
 import { getActiveCity } from "@/lib/cities/getActiveCity";
 import { isAuthEnabled } from "@/lib/auth/featureFlag";
 import { getPublicListings } from "@/lib/listings/getPublicListings";
-import { parseListingFilters } from "@/lib/listings/listingFilters";
+import { buildFilterQuery, parseListingFilters } from "@/lib/listings/listingFilters";
 import { MapExplorer } from "@/components/map/MapExplorer";
 import { ThemeToggle } from "@/components/app/ThemeToggle";
 
@@ -16,6 +16,10 @@ export default async function PublicPage({ searchParams }: PublicPageProps) {
   const filters = parseListingFilters(params);
   const city = await getActiveCity();
   const listings = await getPublicListings(filters);
+  const requestedId = Array.isArray(params.selected)
+    ? params.selected[0]
+    : params.selected;
+  const selectedId = listings.find((listing) => listing.id === requestedId)?.id;
   const styleUrl =
     process.env.MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/positron";
   const darkStyleUrl =
@@ -49,9 +53,11 @@ export default async function PublicPage({ searchParams }: PublicPageProps) {
         </div>
       </header>
       <MapExplorer
+        key={`${buildFilterQuery(filters)}:${selectedId ?? ""}`}
         city={city}
         listings={listings}
         filters={filters}
+        initialSelectedId={selectedId}
         styleUrl={styleUrl}
         darkStyleUrl={darkStyleUrl}
       />

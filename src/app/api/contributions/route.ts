@@ -31,9 +31,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const listing = await getListingDetail(parsed.data.listingId);
-
-    if (!listing) {
+    if (process.env.DATABASE_URL && !isUuid(parsed.data.listingId)) {
       return NextResponse.json({ error: "Listing not found" }, { status: 404 });
     }
 
@@ -41,7 +39,10 @@ export async function POST(request: NextRequest) {
     const clientIp = getClientIpFromHeaders(request.headers);
     const reviewNeeded = isDisputeVote(parsed.data.vote);
 
-    if (!process.env.DATABASE_URL || !isUuid(parsed.data.listingId)) {
+    if (!process.env.DATABASE_URL) {
+      if (!(await getListingDetail(parsed.data.listingId))) {
+        return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+      }
       const duplicate = hasFallbackContribution(request, parsed.data.listingId);
       const response = NextResponse.json(
         {
@@ -71,12 +72,16 @@ export async function POST(request: NextRequest) {
       clientIp,
     });
 
+    if (result.status === "not_found") {
+      return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+    }
+
     if (result.status === "rate_limited") {
       const response = NextResponse.json(
         {
           ...result,
           error: "Too many disputes for this listing from your network today.",
-          persisted: true,
+          persisted: false,
         },
         { status: 429 },
       );

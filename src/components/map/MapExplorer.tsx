@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { ListingFilters } from "@/lib/listings/listingFilters";
+import { buildFilterQuery, type ListingFilters } from "@/lib/listings/listingFilters";
 import type { PublicCity, PublicListing } from "@/lib/listings/types";
 import { ListingList } from "@/components/listing/ListingList";
 import { MapFilters } from "@/components/map/MapFilters";
@@ -11,16 +11,20 @@ export function MapExplorer({
   city,
   listings,
   filters,
+  initialSelectedId,
   styleUrl,
   darkStyleUrl,
 }: {
   city: PublicCity;
   listings: PublicListing[];
   filters: ListingFilters;
+  initialSelectedId?: string;
   styleUrl: string;
   darkStyleUrl: string;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(listings[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialSelectedId ?? listings[0]?.id ?? null,
+  );
   const handleSelect = useCallback((id: string) => setSelectedId(id), []);
   const visibleSelectedId = listings.some((listing) => listing.id === selectedId)
     ? selectedId
@@ -86,7 +90,9 @@ export function MapExplorer({
             <span className="eyebrow">Ranked stays</span>
             <h1>{city.name}</h1>
           </div>
-          <span>{listings.length} signals</span>
+          <span>
+            {listings.length} {listings.length === 1 ? "stay" : "stays"}
+          </span>
         </div>
         <div className="list-stats" aria-label="Visible listing summary">
           <span>
@@ -102,6 +108,7 @@ export function MapExplorer({
           listings={listings}
           selectedId={visibleSelectedId}
           onSelect={handleSelect}
+          detailQuery={buildFilterQuery(filters)}
         />
       </aside>
     </div>

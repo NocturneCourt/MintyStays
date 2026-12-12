@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ServiceUnavailableError } from "@/lib/http/errors";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -9,30 +8,28 @@ afterEach(() => {
 });
 
 describe("POST /api/contributions", () => {
-  it("returns 503 when the listing database read is unavailable", async () => {
-    vi.stubEnv("DATABASE_URL", "postgres://user:pass@127.0.0.1:59999/mintystays");
-    vi.doMock("@/lib/listings/getListingDetail", () => ({
-      getListingDetail: vi
-        .fn()
-        .mockRejectedValue(new ServiceUnavailableError("connection refused")),
-    }));
+  it.each([
+    ["not_found", 404],
+    ["rate_limited", 429],
+  ])(
+    "returns the correct status for %s without claiming a write",
+    async (status, code) => {
+      vi.stubEnv("DATABASE_URL", "postgres://localhost/mintystays");
+      vi.doMock("@/lib/contributions/contributionService", () => ({
+        getClientIpFromHeaders: vi.fn().mockReturnValue(null),
+        isDisputeVote: vi.fn().mockReturnValue(true),
+        submitAnonymousContribution: vi.fn().mockResolvedValue({ status }),
+      }));
 
-    const { POST } = await import("@/app/api/contributions/route");
-    const response = await POST(createRequest());
-
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({
-      error: "Contribution service is temporarily unavailable",
-    });
-  });
+      const { POST } = await import("@/app/api/contributions/route");
+      const response = await POST(createRequest());
+      expect(response.status).toBe(code);
+      expect((await response.json()).persisted).toBeFalsy();
+    },
+  );
 
   it("returns 503 when the contribution write fails", async () => {
     vi.stubEnv("DATABASE_URL", "postgres://user:pass@127.0.0.1:59999/mintystays");
-    vi.doMock("@/lib/listings/getListingDetail", () => ({
-      getListingDetail: vi.fn().mockResolvedValue({
-        id: "11111111-1111-4111-8111-111111111111",
-      }),
-    }));
     vi.doMock("@/lib/contributions/contributionService", () => ({
       getClientIpFromHeaders: vi.fn().mockReturnValue(null),
       isDisputeVote: vi.fn().mockReturnValue(false),

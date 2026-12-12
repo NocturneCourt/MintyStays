@@ -1,6 +1,8 @@
+import { getActiveCity } from "@/lib/cities/getActiveCity";
 import { ServiceUnavailableError, shouldFailClosedOnDbError } from "@/lib/http/errors";
 import type { ListingFilters } from "./listingFilters";
 import { mapDbListingToPublicListing } from "./mapDbListing";
+import { publicListingCondition } from "./publicVisibility";
 import { getSeedListings } from "./seedData";
 import type { PublicListing } from "./types";
 
@@ -62,8 +64,6 @@ function trustRank(tier: PublicListing["trustTier"]) {
 }
 
 async function loadListings(filters: ListingFilters): Promise<PublicListing[]> {
-  const launchCitySlug = process.env.LAUNCH_CITY_SLUG ?? "lisbon";
-
   if (!process.env.DATABASE_URL) {
     if (shouldFailClosedOnDbError()) {
       throw new ServiceUnavailableError("DATABASE_URL is required in production");
@@ -72,36 +72,20 @@ async function loadListings(filters: ListingFilters): Promise<PublicListing[]> {
   }
 
   try {
-    const [{ db }, { cities, listings }, { and, eq, gte, lte, ne, or, sql }] =
-      await Promise.all([
-        import("@/db/client"),
-        import("@/db/schema"),
-        import("drizzle-orm"),
-      ]);
-
-    const [city] = await db
-      .select({ id: cities.id, lat: cities.lat, lng: cities.lng })
-      .from(cities)
-      .where(and(eq(cities.slug, launchCitySlug), eq(cities.isActive, true)))
-      .limit(1);
-
-    if (!city) {
-      return [];
-    }
+    const [{ db }, { listings }, { and, eq, gte, lte }, city] = await Promise.all([
+      import("@/db/client"),
+      import("@/db/schema"),
+      import("drizzle-orm"),
+      getActiveCity(),
+    ]);
 
     const bounds = filters.bounds ?? defaultBounds(city.lat, city.lng);
     const conditions = [
-      eq(listings.cityId, city.id),
-      eq(listings.status, "active"),
+      publicListingCondition(city.id),
       gte(listings.lat, bounds.minLat),
       lte(listings.lat, bounds.maxLat),
       gte(listings.lng, bounds.minLng),
       lte(listings.lng, bounds.maxLng),
-      or(
-        sql`${listings.evidenceSummary} IS NOT NULL AND btrim(${listings.evidenceSummary}) <> ''`,
-        sql`${listings.reviewCountAnalyzed} > 0`,
-        ne(listings.trustTier, "unverified"),
-      ),
     ];
 
     if (filters.type) {

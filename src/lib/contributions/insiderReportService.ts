@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { DbClient } from "@/db/client";
 import { validateContributionInvariant } from "@/db/invariants";
 import { listings, reviewSignals, userContributions } from "@/db/schema";
+import { publicListingCondition } from "@/lib/listings/publicVisibility";
 import { recomputeListingSignals } from "@/lib/scoring/recomputeListingSignals";
 import {
   contributionToSentiment,
@@ -18,13 +19,15 @@ export type InsiderReportInput = {
   now?: Date;
 };
 
-export type InsiderReportResult = {
-  status: "created" | "duplicate";
-  /** Public visibility status after write. Disputes no longer auto-hide. */
-  listingStatus: "active";
-  reviewNeeded: boolean;
-  guestSignal?: Awaited<ReturnType<typeof recomputeListingSignals>>;
-};
+export type InsiderReportResult =
+  | { status: "not_found" }
+  | {
+      status: "created" | "duplicate";
+      /** Public visibility status after write. Disputes no longer auto-hide. */
+      listingStatus: "active";
+      reviewNeeded: boolean;
+      guestSignal?: Awaited<ReturnType<typeof recomputeListingSignals>>;
+    };
 
 type InsiderReportOptions = {
   recomputeListingSignals?: typeof recomputeListingSignals;
@@ -48,11 +51,13 @@ export async function submitInsiderReport(
 
   try {
     return await db.transaction(async (tx): Promise<InsiderReportResult> => {
-      await tx
+      const [visible] = await tx
         .select({ id: listings.id })
         .from(listings)
-        .where(eq(listings.id, input.listingId))
+        .where(and(eq(listings.id, input.listingId), publicListingCondition()))
         .for("update");
+
+      if (!visible) return { status: "not_found" };
 
       const existing = await tx
         .select({ id: userContributions.id })

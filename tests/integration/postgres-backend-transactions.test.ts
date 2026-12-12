@@ -8,6 +8,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import type { DbClient } from "@/db/client";
 import { cities, listings, reviewSignals, userContributions, users } from "@/db/schema";
@@ -31,10 +32,13 @@ describe.skipIf(!process.env.DATABASE_URL)("PostgreSQL backend transactions", ()
   });
 
   beforeEach(async () => {
+    const slug = `backend-transactions-${randomUUID()}`;
+    vi.stubEnv("LAUNCH_CITY_SLUG", slug);
     const [city] = await db
       .insert(cities)
       .values({
-        slug: `backend-transactions-${randomUUID()}`,
+        slug,
+        isActive: true,
         name: "Transaction test",
         country: "PT",
         lat: 38.7,
@@ -63,11 +67,44 @@ describe.skipIf(!process.env.DATABASE_URL)("PostgreSQL backend transactions", ()
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     if (cityId) await db.delete(cities).where(eq(cities.id, cityId));
     if (userId) await db.delete(users).where(eq(users.id, userId));
   });
   afterAll(async () => {
     await closeDatabase?.();
+  });
+
+  it("refuses hidden listings in both report transactions", async () => {
+    const report = { listingId, vote: "broken" as const, now };
+    async function expectHidden() {
+      await expect(
+        submitAnonymousContribution(db, { ...report, sessionId: randomUUID() }),
+      ).resolves.toEqual({ status: "not_found" });
+      await expect(submitInsiderReport(db, { ...report, userId })).resolves.toEqual({
+        status: "not_found",
+      });
+    }
+    const slug = process.env.LAUNCH_CITY_SLUG;
+    vi.stubEnv("LAUNCH_CITY_SLUG", "another-city");
+    await expectHidden();
+    vi.stubEnv("LAUNCH_CITY_SLUG", slug);
+    await db
+      .update(listings)
+      .set({ status: "disputed" })
+      .where(eq(listings.id, listingId));
+    await expectHidden();
+    await db
+      .update(listings)
+      .set({ status: "active", evidenceSummary: " \t\n" })
+      .where(eq(listings.id, listingId));
+    await expectHidden();
+    expect(
+      await db
+        .select()
+        .from(userContributions)
+        .where(eq(userContributions.listingId, listingId)),
+    ).toHaveLength(0);
   });
 
   it("rolls back votes, signals, and review flags when recomputation fails", async () => {

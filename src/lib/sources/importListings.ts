@@ -16,7 +16,12 @@ import {
 } from "@/lib/scoring/inferCoolingSentiment";
 import { recomputeListingSignals as recomputeStoredListingSignals } from "@/lib/scoring/recomputeListingSignals";
 import { deriveTrustTier } from "@/lib/scoring/trustTier";
-import type { ListingSourceAdapter, SeedListing } from "./ListingSourceAdapter";
+import {
+  seedListingSchema,
+  type ListingSourceAdapter,
+  type SeedListing,
+} from "./ListingSourceAdapter";
+import { validateSeedListings } from "./validateSeedListings";
 
 /** Natural key for idempotent seed/import: one row per city + source + source URL. */
 export const LISTING_NATURAL_KEY = [
@@ -49,6 +54,7 @@ type ImportTransaction = {
 type ImportOptions = {
   db?: ImportDb;
   recomputeListingSignals?: (db: DbClient, listingId: string) => Promise<unknown>;
+  requireNewCity?: boolean;
 };
 
 export async function importListingsFromSource(
@@ -56,7 +62,19 @@ export async function importListingsFromSource(
   input: { citySlug: string; path?: string },
   options: ImportOptions = {},
 ) {
-  const seedListings = await adapter.importCity(input);
+  const seedListings = (await adapter.importCity(input)).map((listing) =>
+    seedListingSchema.parse(listing),
+  );
+  const validation = validateSeedListings(seedListings);
+  if (!validation.ok) {
+    throw new Error(
+      `Invalid seed data: ${validation.errors.map((issue) => issue.message).join(" ")}`,
+    );
+  }
+
+  if (seedListings[0]?.citySlug !== input.citySlug) {
+    throw new Error(`Seed city slug does not match requested ${input.citySlug}`);
+  }
   const database = options.db ?? (await loadDefaultDb());
   const recompute =
     options.recomputeListingSignals ??
@@ -70,28 +88,34 @@ export async function importListingsFromSource(
       throw new Error("Manual seed data must include city metadata");
     }
 
-    const [upsertedCity] = await tx
-      .insert(cities)
-      .values({
-        slug: input.citySlug,
-        name: city.name,
-        country: city.country,
-        lat: city.lat,
-        lng: city.lng,
-        isActive: city.isActive ?? true,
-      })
-      .onConflictDoUpdate({
-        target: cities.slug,
-        set: {
-          name: city.name,
-          country: city.country,
-          lat: city.lat,
-          lng: city.lng,
-          isActive: city.isActive ?? true,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
+    const cityInsert = tx.insert(cities).values({
+      slug: input.citySlug,
+      name: city.name,
+      country: city.country,
+      lat: city.lat,
+      lng: city.lng,
+      isActive: city.isActive ?? true,
+    });
+    const [upsertedCity] = await (
+      options.requireNewCity
+        ? cityInsert.onConflictDoNothing({ target: cities.slug })
+        : cityInsert.onConflictDoUpdate({
+            target: cities.slug,
+            set: {
+              name: city.name,
+              country: city.country,
+              lat: city.lat,
+              lng: city.lng,
+              isActive: city.isActive ?? true,
+              updatedAt: new Date(),
+            },
+          })
+    ).returning();
+
+    if (!upsertedCity) {
+      if (options.requireNewCity) return [];
+      throw new Error("City import did not return a city");
+    }
 
     const imported = [];
 

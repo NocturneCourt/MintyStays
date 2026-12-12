@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   calculateGuestSignal,
   type GuestSignalResult,
@@ -82,6 +82,44 @@ describe("cooling extraction pipeline", () => {
       }),
     );
     expect(store.quarantined).toHaveLength(1);
+  });
+
+  it("fails on persistence errors instead of quarantining them", async () => {
+    const store = createMemoryExtractionStore([
+      excerpt("seed-1", "Breakfast was excellent."),
+    ]);
+    const failure = new Error("Database write failed");
+    store.saveExtraction = vi.fn().mockRejectedValue(failure);
+
+    await expect(
+      runCoolingExtraction({
+        store,
+        extractor: { extract: vi.fn() },
+      }),
+    ).rejects.toBe(failure);
+
+    expect(store.quarantined).toEqual([]);
+    expect(store.recomputedListingIds).toEqual([]);
+  });
+
+  it("fails when malformed-output quarantine cannot be persisted", async () => {
+    const store = createMemoryExtractionStore([
+      excerpt("seed-1", "The AC output is malformed."),
+    ]);
+    const failure = new Error("Quarantine write failed");
+    store.quarantineExtraction = vi.fn().mockRejectedValue(failure);
+
+    await expect(
+      runCoolingExtraction({
+        store,
+        extractor: {
+          extract: vi.fn().mockRejectedValue(new Error("Malformed output")),
+        },
+      }),
+    ).rejects.toBe(failure);
+
+    expect(store.savedExtractions).toEqual([]);
+    expect(store.recomputedListingIds).toEqual([]);
   });
 });
 

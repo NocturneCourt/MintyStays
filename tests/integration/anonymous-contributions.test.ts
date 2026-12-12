@@ -130,6 +130,7 @@ describe("anonymous contribution integration", () => {
     );
 
     expect(result.status).toBe("created");
+    if (result.status === "not_found") throw new Error("Expected a public listing");
     expect(result.guestSignal?.status).toBe("scored");
     expect(result.guestSignal?.coolingMentionCount).toBe(3);
     expect(state.recomputeCalls).toEqual([{ listingId, now }]);
@@ -272,7 +273,7 @@ function createContributionTestDb(options?: { seedContributions?: StoredRow[] })
         return query;
       },
       for() {
-        return Promise.resolve([]);
+        return Promise.resolve([{ id: "public-listing" }]);
       },
       async limit() {
         const rows = withSession();

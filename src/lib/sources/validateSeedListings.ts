@@ -1,5 +1,6 @@
 import type { SeedListing } from "./ListingSourceAdapter";
 import { isAllowedAffiliateUrl } from "@/lib/affiliate/AffiliateLinkBuilder";
+import { mentionsCoolingVocabulary } from "@/lib/scoring/inferCoolingSentiment";
 
 export type SeedValidationIssue = {
   code: string;
@@ -57,16 +58,18 @@ export function validateSeedListings(
 
   const expectedCitySlug = listings[0]?.citySlug;
   const seenListingNames = new Set<string>();
+  const sourceUrls = new Set<string>();
 
   for (const listing of listings) {
     const listingName = listing.name;
     const reviewExcerpts = listing.reviewExcerpts ?? [];
     const hasEvidenceSummary = Boolean(listing.evidenceSummary?.trim());
-    const hasReviewEvidence = reviewExcerpts.length > 0;
+    const hasReviewEvidence = reviewExcerpts.some((excerpt) =>
+      mentionsCoolingVocabulary(excerpt.text),
+    );
     const hasEditorialStatus = Boolean(
       listing.editorial?.handpicked ||
-      listing.editorial?.editorVerified ||
-      listing.editorial?.editorScore,
+      (listing.editorial?.editorVerified && listing.editorial?.editorScore),
     );
 
     if (expectedCitySlug && listing.citySlug !== expectedCitySlug) {
@@ -75,6 +78,22 @@ export function validateSeedListings(
         listingName,
         message: `Listing city slug ${listing.citySlug} does not match ${expectedCitySlug}.`,
       });
+    }
+
+    if (!listing.sourceUrl) {
+      addError({
+        code: "listing.missing_source_url",
+        listingName,
+        message: `${listingName} needs a source URL for repeatable imports.`,
+      });
+    } else if (sourceUrls.has(listing.sourceUrl)) {
+      addError({
+        code: "listing.duplicate_source_url",
+        listingName,
+        message: `${listingName} uses the same source URL as another listing.`,
+      });
+    } else {
+      sourceUrls.add(listing.sourceUrl);
     }
 
     if (seenListingNames.has(listingName.toLowerCase())) {
@@ -115,7 +134,7 @@ export function validateSeedListings(
       });
     }
 
-    if (hasReviewEvidence || hasEvidenceSummary || listing.evidenceSource) {
+    if (reviewExcerpts.length || hasEvidenceSummary || listing.evidenceSource) {
       validateResearchEvidence(listing, addError, addWarning);
     }
 
@@ -156,13 +175,16 @@ export function validateSeedListings(
       0,
     ),
     evidenceBackedListingCount: listings.filter(
-      (listing) => listing.evidenceSummary?.trim() || listing.reviewExcerpts?.length,
+      (listing) =>
+        listing.evidenceSummary?.trim() ||
+        listing.reviewExcerpts?.some((excerpt) =>
+          mentionsCoolingVocabulary(excerpt.text),
+        ),
     ).length,
     editorialListingCount: listings.filter(
       (listing) =>
         listing.editorial?.handpicked ||
-        listing.editorial?.editorVerified ||
-        listing.editorial?.editorScore,
+        (listing.editorial?.editorVerified && listing.editorial?.editorScore),
     ).length,
     errors,
     warnings,

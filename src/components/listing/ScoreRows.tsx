@@ -14,9 +14,7 @@ export function ScoreRows({
   layout?: "compact" | "panel";
 }) {
   const hasGuestScore = listing.guestSignalScore != null;
-  const guestIndex = hasGuestScore
-    ? coldIndex(listing.guestSignalScore ?? 0)
-    : null;
+  const guestIndex = hasGuestScore ? coldIndex(listing.guestSignalScore ?? 0) : null;
   const editorIndex = listing.editorScore
     ? coldIndexForEditorScore(listing.editorScore)
     : null;
@@ -58,9 +56,11 @@ export function ScoreRows({
             </span>
           ) : (
             <span className="gauge-chip">
-              {layout === "compact"
-                ? `${coolingMentionLabel}. Needs 3.`
-                : `${coolingMentionLabel} found. Needs 3 to score.`}
+              {listing.reviewCountAnalyzed >= 3
+                ? `${coolingMentionLabel}. Needs more recent, in-season reports.`
+                : layout === "compact"
+                  ? `${coolingMentionLabel}. Needs 3.`
+                  : `${coolingMentionLabel} found. Needs 3 to score.`}
             </span>
           )}
           {hasGuestScore ? (
@@ -88,23 +88,23 @@ export function ScoreRows({
           </div>
           {listing.editorScore ? (
             <span className="gauge-notches" aria-hidden="true">
-              {(["glacier", "temperate", "warm", "hot"] as ColdBand[]).map(
-                (band) => (
-                  <span
-                    key={band}
-                    className={editorIndex?.band === band ? "is-active" : ""}
-                    style={
-                      editorIndex?.band === band
-                        ? ({ "--notch-color": editorIndex.solid } as CSSProperties)
-                        : undefined
-                    }
-                  />
-                ),
-              )}
+              {(["glacier", "temperate", "warm", "hot"] as ColdBand[]).map((band) => (
+                <span
+                  key={band}
+                  className={editorIndex?.band === band ? "is-active" : ""}
+                  style={
+                    editorIndex?.band === band
+                      ? ({ "--notch-color": editorIndex.solid } as CSSProperties)
+                      : undefined
+                  }
+                />
+              ))}
             </span>
           ) : null}
           <span className="gauge-caption">
-            {editorIndex ? `${editorIndex.label} / editor check` : "No editor check yet"}
+            {editorIndex
+              ? `${editorIndex.label} / editor check`
+              : "No editor check yet"}
           </span>
         </section>
       </div>
@@ -113,10 +113,7 @@ export function ScoreRows({
   );
 }
 
-function formatCoolingMentionCount(
-  count: number,
-  layout: "compact" | "panel",
-) {
+function formatCoolingMentionCount(count: number, layout: "compact" | "panel") {
   if (layout === "compact") {
     return `${count} ${count === 1 ? "mention" : "mentions"}`;
   }

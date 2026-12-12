@@ -87,6 +87,7 @@ describe("Insider reports", () => {
     );
 
     expect(result.status).toBe("created");
+    if (result.status === "not_found") throw new Error("Expected a public listing");
     expect(result.listingStatus).toBe("active");
     expect(result.reviewNeeded).toBe(false);
     expect(state.contributions).toMatchObject([
@@ -218,7 +219,7 @@ function createInsiderReportTestDb() {
         return query;
       },
       for() {
-        return Promise.resolve([]);
+        return Promise.resolve([{ id: "public-listing" }]);
       },
       async limit() {
         return state.contributions.length

@@ -7,10 +7,12 @@ export async function GET() {
   const databaseConfigured = Boolean(result.env.DATABASE_URL);
   const database = await probeDatabase(result.env.DATABASE_URL);
   const ok = envOk && database.ok;
+  const revision = process.env.RAILWAY_GIT_COMMIT_SHA;
 
   return NextResponse.json(
     {
       ok,
+      revision: revision && /^[a-f0-9]{40}$/i.test(revision) ? revision : undefined,
       authEnabled: result.env.AUTH_ENABLED === "true",
       databaseConfigured,
       database,
@@ -43,11 +45,12 @@ async function probeDatabase(databaseUrl: string | undefined): Promise<{
   }
 
   try {
-    const [{ db }, { cities, listings }] = await Promise.all([
+    const [{ db }, { listings }, { getActiveCity }] = await Promise.all([
       import("@/db/client"),
       import("@/db/schema"),
+      import("@/lib/cities/getActiveCity"),
     ]);
-    await db.select().from(cities).limit(0);
+    await getActiveCity();
     await db.select().from(listings).limit(0);
     return { ok: true };
   } catch (error) {

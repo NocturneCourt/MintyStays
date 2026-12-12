@@ -1,12 +1,16 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "@/db/client";
 import {
   coolingExtractionQuarantine,
   coolingExtractions,
   rawReviews,
+  listings,
   reviewSignals,
 } from "@/db/schema";
-import { recomputeListingSignals } from "@/lib/scoring/recomputeListingSignals";
+import {
+  recomputeListingSignals,
+  type SignalDatabase,
+} from "@/lib/scoring/recomputeListingSignals";
 import {
   createCoolingExtractor,
   mentionsCoolingVocabulary,
@@ -71,6 +75,15 @@ export type ExtractionStore = {
     now: Date,
     extractionVersion: string,
   ): Promise<Awaited<ReturnType<typeof recomputeListingSignals>>>;
+  saveListing?(
+    listingId: string,
+    processed: ProcessedReview[],
+    now: Date,
+    extractionVersion: string,
+  ): Promise<{
+    processed: ProcessedReview[];
+    guestSignal: Awaited<ReturnType<typeof recomputeListingSignals>>;
+  }>;
 };
 
 export type RunExtractionInput = {
@@ -95,6 +108,15 @@ export type RunExtractionResult = {
   quarantined: ExtractionQuarantine[];
 };
 
+type ProcessedReview =
+  | {
+      status: "inserted" | "skipped";
+      extraction: StoredCoolingExtraction;
+      signal?: ExtractedScrapedSignal;
+      quarantine?: never;
+    }
+  | { status: "quarantined"; quarantine: ExtractionQuarantine };
+
 const EXTRACTION_BATCH_SIZE = 8;
 
 export async function runCoolingExtraction(
@@ -113,41 +135,49 @@ export async function runCoolingExtraction(
   const listingResults: RunExtractionResult["listingResults"] = [];
 
   for (const [listingId, reviews] of grouped) {
-    const processed = [];
+    const processed: ProcessedReview[] = [];
 
     for (const batch of batchesOf(reviews, EXTRACTION_BATCH_SIZE)) {
       processed.push(
         ...(await Promise.all(
-          batch.map((review) =>
-            processReview({
+          batch.map(async (review) => {
+            const result = await processReview({
               review,
               extractor,
-              store,
               extractionVersion,
               now,
-            }),
-          ),
+            });
+            if (!store.saveListing) {
+              await persistReview(store, result);
+            }
+            return result;
+          }),
         )),
       );
     }
 
-    const quarantined = processed.flatMap((result) =>
+    const committed = store.saveListing
+      ? await store.saveListing(listingId, processed, now, extractionVersion)
+      : {
+          processed,
+          guestSignal: await store.recomputeListing(listingId, now, extractionVersion),
+        };
+    const quarantined = committed.processed.flatMap((result) =>
       result.quarantine ? [result.quarantine] : [],
     );
-    const insertedSignals = processed.filter(
+    const insertedSignals = committed.processed.filter(
       (result) => result.status === "inserted",
     ).length;
-    const skippedNonCooling = processed.filter(
+    const skippedNonCooling = committed.processed.filter(
       (result) => result.status === "skipped",
     ).length;
-    const guestSignal = await store.recomputeListing(listingId, now, extractionVersion);
 
     listingResults.push({
       listingId,
       insertedSignals,
       skippedNonCooling,
       quarantined,
-      guestSignal,
+      guestSignal: committed.guestSignal,
     });
   }
 
@@ -168,13 +198,14 @@ export async function runCoolingExtraction(
 export function createDrizzleExtractionStore(db: DbClient): ExtractionStore {
   return {
     async loadRawReviews({ listingIds, extractionVersion }) {
-      const rows = await db
+      if (listingIds?.length === 0) return [];
+
+      return db
         .select({
           id: rawReviews.id,
           listingId: rawReviews.listingId,
           rawExcerpt: rawReviews.rawText,
           authoredAt: rawReviews.authoredAt,
-          cachedVersion: coolingExtractions.extractionVersion,
         })
         .from(rawReviews)
         .leftJoin(
@@ -183,97 +214,164 @@ export function createDrizzleExtractionStore(db: DbClient): ExtractionStore {
             eq(coolingExtractions.rawReviewId, rawReviews.id),
             eq(coolingExtractions.extractionVersion, extractionVersion),
           ),
+        )
+        .where(
+          and(
+            isNull(coolingExtractions.rawReviewId),
+            listingIds ? inArray(rawReviews.listingId, listingIds) : undefined,
+          ),
         );
-      const listingFilter = listingIds ? new Set(listingIds) : null;
-
-      return rows
-        .filter((row) => {
-          return (
-            row.cachedVersion == null &&
-            (!listingFilter || listingFilter.has(row.listingId))
-          );
-        })
-        .map(({ cachedVersion: _cachedVersion, ...row }) => row);
     },
     async saveExtraction(extraction, signal) {
-      await db.transaction(async (tx) => {
-        await tx.insert(coolingExtractions).values(extraction).onConflictDoNothing();
-        await tx
-          .delete(coolingExtractionQuarantine)
-          .where(
-            and(
-              eq(coolingExtractionQuarantine.rawReviewId, extraction.rawReviewId),
-              eq(
-                coolingExtractionQuarantine.extractionVersion,
-                extraction.extractionVersion,
-              ),
-            ),
-          );
-
-        if (signal) {
-          await tx
-            .insert(reviewSignals)
-            .values(signal)
-            .onConflictDoUpdate({
-              target: reviewSignals.rawReviewId,
-              set: {
-                rawExcerpt: signal.rawExcerpt,
-                coolingSentiment: signal.coolingSentiment,
-                acTypeHint: signal.acTypeHint,
-                authoredAt: signal.authoredAt,
-                extractedAt: signal.extractedAt,
-              },
-            });
-        } else {
-          await tx
-            .delete(reviewSignals)
-            .where(eq(reviewSignals.rawReviewId, extraction.rawReviewId));
-        }
-      });
+      await db.transaction((tx) => saveExtraction(tx, extraction, signal));
     },
     async quarantineExtraction(quarantine) {
-      await db
-        .insert(coolingExtractionQuarantine)
-        .values({
-          rawReviewId: quarantine.rawReviewId,
-          extractionVersion: quarantine.extractionVersion,
-          rawOutput: quarantine.rawOutput,
-          error: quarantine.error,
-        })
-        .onConflictDoUpdate({
-          target: [
-            coolingExtractionQuarantine.rawReviewId,
-            coolingExtractionQuarantine.extractionVersion,
-          ],
-          set: {
-            rawOutput: quarantine.rawOutput,
-            error: quarantine.error,
-            createdAt: new Date(),
-          },
-        });
+      await saveQuarantine(db, quarantine);
     },
     async recomputeListing(listingId, now, extractionVersion) {
       return recomputeListingSignals(db, listingId, now, extractionVersion);
     },
+    async saveListing(listingId, processed, now, extractionVersion) {
+      return saveListing(db, listingId, processed, now, extractionVersion);
+    },
   };
+}
+
+async function saveListing(
+  db: DbClient,
+  listingId: string,
+  processed: ProcessedReview[],
+  now: Date,
+  extractionVersion: string,
+) {
+  return db.transaction(async (tx) => {
+    const [listing] = await tx
+      .select({ id: listings.id })
+      .from(listings)
+      .where(eq(listings.id, listingId))
+      .for("update");
+    if (!listing) {
+      throw new Error(`Listing not found for extraction: ${listingId}`);
+    }
+
+    const persisted: ProcessedReview[] = [];
+    for (const result of processed) {
+      const saved =
+        result.status === "quarantined"
+          ? await saveQuarantine(tx, result.quarantine)
+          : await saveExtraction(tx, result.extraction, result.signal);
+      if (saved) persisted.push(result);
+    }
+    const guestSignal = await recomputeListingSignals(
+      tx,
+      listingId,
+      now,
+      extractionVersion,
+    );
+    return { processed: persisted, guestSignal };
+  });
+}
+
+async function saveExtraction(
+  db: SignalDatabase,
+  extraction: StoredCoolingExtraction,
+  signal?: ExtractedScrapedSignal,
+) {
+  const inserted = await db
+    .insert(coolingExtractions)
+    .values(extraction)
+    .onConflictDoNothing()
+    .returning({ id: coolingExtractions.rawReviewId });
+  if (!inserted.length) return false;
+
+  await db
+    .delete(coolingExtractionQuarantine)
+    .where(
+      and(
+        eq(coolingExtractionQuarantine.rawReviewId, extraction.rawReviewId),
+        eq(coolingExtractionQuarantine.extractionVersion, extraction.extractionVersion),
+      ),
+    );
+
+  if (signal) {
+    await db
+      .insert(reviewSignals)
+      .values(signal)
+      .onConflictDoUpdate({
+        target: reviewSignals.rawReviewId,
+        set: {
+          rawExcerpt: signal.rawExcerpt,
+          coolingSentiment: signal.coolingSentiment,
+          acTypeHint: signal.acTypeHint ?? null,
+          authoredAt: signal.authoredAt,
+          extractedAt: signal.extractedAt,
+        },
+      });
+  } else {
+    await db
+      .delete(reviewSignals)
+      .where(eq(reviewSignals.rawReviewId, extraction.rawReviewId));
+  }
+  return true;
+}
+
+async function saveQuarantine(db: SignalDatabase, quarantine: ExtractionQuarantine) {
+  const cached = await db
+    .select({ id: coolingExtractions.rawReviewId })
+    .from(coolingExtractions)
+    .where(
+      and(
+        eq(coolingExtractions.rawReviewId, quarantine.rawReviewId),
+        eq(coolingExtractions.extractionVersion, quarantine.extractionVersion),
+      ),
+    )
+    .limit(1);
+  if (cached.length) return false;
+
+  await db
+    .insert(coolingExtractionQuarantine)
+    .values({
+      rawReviewId: quarantine.rawReviewId,
+      extractionVersion: quarantine.extractionVersion,
+      rawOutput: quarantine.rawOutput,
+      error: quarantine.error,
+    })
+    .onConflictDoUpdate({
+      target: [
+        coolingExtractionQuarantine.rawReviewId,
+        coolingExtractionQuarantine.extractionVersion,
+      ],
+      set: {
+        rawOutput: quarantine.rawOutput,
+        error: quarantine.error,
+        createdAt: new Date(),
+      },
+    });
+  return true;
+}
+
+async function persistReview(
+  store: Pick<ExtractionStore, "saveExtraction" | "quarantineExtraction">,
+  result: ProcessedReview,
+) {
+  if (result.status === "quarantined") {
+    await store.quarantineExtraction(result.quarantine);
+  } else {
+    await store.saveExtraction(result.extraction, result.signal);
+  }
 }
 
 async function processReview({
   review,
   extractor,
-  store,
   extractionVersion,
   now,
 }: {
   review: RawExtractionReview;
   extractor: CoolingExtractor;
-  store: ExtractionStore;
   extractionVersion: string;
   now: Date;
-}): Promise<
-  | { status: "inserted" | "skipped"; quarantine?: never }
-  | { status: "quarantined"; quarantine: ExtractionQuarantine }
-> {
+}): Promise<ProcessedReview> {
   try {
     const extracted = mentionsCoolingVocabulary(review.rawExcerpt)
       ? await extractor.extract(review.rawExcerpt)
@@ -291,13 +389,9 @@ async function processReview({
       ? toReviewSignal(review, extracted, now)
       : undefined;
 
-    await store.saveExtraction(extraction, signal);
-
-    return { status: signal ? "inserted" : "skipped" };
+    return { status: signal ? "inserted" : "skipped", extraction, signal };
   } catch (error) {
     const quarantine = toQuarantine(review, extractionVersion, error);
-    await store.quarantineExtraction(quarantine);
-
     return { status: "quarantined", quarantine };
   }
 }

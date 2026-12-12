@@ -51,7 +51,7 @@ describe("seed listing visibility", () => {
       guestSignalScore: null,
       editorScore: null,
     });
-    expect(listings[0].evidenceSummary).toContain("Cooling evidence exists");
+    expect(listings[0].evidenceSummary).toBe("No cooling summary is available yet.");
   });
 
   it("keeps evidence summaries and distinct editorial statuses eligible", async () => {

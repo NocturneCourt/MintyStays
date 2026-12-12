@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { PublicListing } from "@/lib/listings/types";
 
@@ -15,6 +16,7 @@ export function AnonymousContributionForm({
 }: {
   listingId: PublicListing["id"];
 }) {
+  const router = useRouter();
   const [vote, setVote] = useState("confirm_cold");
   const [comment, setComment] = useState("");
   const [state, setState] = useState<SubmissionState>({
@@ -47,6 +49,15 @@ export function AnonymousContributionForm({
         return;
       }
 
+      if (response.status === 429) {
+        setState({
+          kind: "error",
+          message:
+            "Your network has reached the 24-hour dispute limit for this stay. Try again later.",
+        });
+        return;
+      }
+
       if (!response.ok) {
         setState({
           kind: "error",
@@ -63,6 +74,7 @@ export function AnonymousContributionForm({
             : "Thanks. This listing is flagged for cooling review.",
       });
       setComment("");
+      router.refresh();
     } catch {
       setState({
         kind: "error",

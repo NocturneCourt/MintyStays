@@ -6,23 +6,36 @@ test("deployed site serves real inventory and healthy storage", async ({
 }) => {
   const health = await request.get("/api/health");
   expect(health.status()).toBe(200);
-  expect(await health.json()).toMatchObject({
+  const readiness = await health.json();
+  expect(readiness).toMatchObject({
     ok: true,
     databaseConfigured: true,
     database: { ok: true },
   });
 
+  if (process.env.EXPECTED_REVISION) {
+    expect(readiness.revision).toBe(process.env.EXPECTED_REVISION);
+  }
+  if (!readiness.authEnabled) {
+    expect((await request.get("/api/auth/session")).status()).toBe(404);
+  }
+
   await page.goto("/");
-  await expect(page.locator(".map-canvas")).toHaveAttribute(
-    "data-map-ready",
-    "true",
-    { timeout: 30_000 },
-  );
+  await expect(page.locator(".map-canvas")).toHaveAttribute("data-map-ready", "true", {
+    timeout: 30_000,
+  });
   await expect(
     page.getByRole("heading", { name: "Lisbon", exact: true }),
   ).toBeVisible();
   const cards = page.locator(".listing-card");
   await expect(cards.first()).toBeVisible();
+  const sitemap = await request.get("/sitemap.xml");
+  expect(sitemap.status()).toBe(200);
+  const xml = await sitemap.text();
+  const links = await cards
+    .locator('a[href^="/listings/"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  for (const path of links) expect(xml).toContain(`${path}</loc>`);
   const link = cards.first().locator('a[href^="/listings/"]').first();
   const href = await link.getAttribute("href");
   expect(href).toMatch(/^\/listings\/[0-9a-f-]{36}$/);
@@ -37,7 +50,7 @@ test("deployed site serves real inventory and healthy storage", async ({
   await expect(page.getByText("Guest Signal").first()).toBeVisible();
   await expect(page.getByText("Editor Score").first()).toBeVisible();
 
-  for (const path of ["/guest-signal", "/robots.txt", "/sitemap.xml"]) {
+  for (const path of ["/guest-signal", "/robots.txt"]) {
     expect((await request.get(path)).status()).toBe(200);
   }
 });

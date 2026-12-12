@@ -19,6 +19,10 @@ test("listings remain usable when the browser cannot create a WebGL map", async 
     page.getByText("Map unavailable. Browse and select stays in the list."),
   ).toBeVisible();
   await expect(page.locator(".listing-card")).toHaveCount(6);
+  await expect(page.locator(".pin")).toHaveCount(6);
+  await expect(page.locator('.pin:not([tabindex="-1"])')).toHaveCount(0);
+  await expect(page.locator('.pin:not([aria-hidden="true"])')).toHaveCount(0);
+  await expect(page.locator(".pin:enabled")).toHaveCount(0);
   await page.locator('.listing-card a[href^="/listings/"]').first().click();
   await expect(
     page.getByRole("heading", { name: "How was the cooling?" }),

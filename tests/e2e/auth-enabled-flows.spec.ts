@@ -9,31 +9,35 @@ test("auth-enabled flows expose sign-in and protected member/editor routes", asy
   page,
   request,
 }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  const detail = page.locator('.listing-card a[href^="/listings/"]').first();
+  const href = await detail.getAttribute("href");
+  expect(href).toMatch(/^\/listings\/[0-9a-f-]{36}$/);
+  const listingId = href!.split("/").pop();
+
   const signIn = await request.get("/api/auth/signin");
   expect(signIn.status()).not.toBe(404);
   expect(signIn.status()).toBeLessThan(500);
 
   const insiderReport = await request.post("/api/insider/reports", {
     data: {
-      listingId: "lisbon-art-stay-hotel-apartments-1",
+      listingId,
       vote: "confirm_cold",
     },
   });
   expect(insiderReport.status()).toBe(401);
 
-  const editorUpdate = await request.patch(
-    "/api/editor/listings/11111111-1111-4111-8111-111111111111",
-    {
-      data: {
-        isHandpicked: true,
-      },
+  const editorUpdate = await request.patch(`/api/editor/listings/${listingId}`, {
+    data: {
+      isHandpicked: true,
     },
-  );
+  });
   expect(editorUpdate.status()).toBe(403);
 
-  await page.goto("/");
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
-
-  await page.goto("/listings/lisbon-art-stay-hotel-apartments-1");
+  await detail.click();
+  await expect(
+    page.getByRole("heading", { name: "How was the cooling?" }),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });

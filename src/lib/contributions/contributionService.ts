@@ -3,6 +3,7 @@ import { and, eq, gte, inArray } from "drizzle-orm";
 import type { DbClient } from "@/db/client";
 import { validateContributionInvariant } from "@/db/invariants";
 import { listings, reviewSignals, userContributions } from "@/db/schema";
+import { publicListingCondition } from "@/lib/listings/publicVisibility";
 import { recomputeListingSignals } from "@/lib/scoring/recomputeListingSignals";
 
 export type ContributionVote = "confirm_cold" | "dispute_weak" | "broken";
@@ -18,13 +19,15 @@ export type AnonymousContributionInput = {
   now?: Date;
 };
 
-export type ContributionResult = {
-  status: "created" | "duplicate" | "rate_limited";
-  /** Public visibility status after write. Disputes no longer auto-hide. */
-  listingStatus: "active";
-  reviewNeeded: boolean;
-  guestSignal?: Awaited<ReturnType<typeof recomputeListingSignals>>;
-};
+export type ContributionResult =
+  | { status: "not_found" }
+  | {
+      status: "created" | "duplicate" | "rate_limited";
+      /** Public visibility status after write. Disputes no longer auto-hide. */
+      listingStatus: "active";
+      reviewNeeded: boolean;
+      guestSignal?: Awaited<ReturnType<typeof recomputeListingSignals>>;
+    };
 
 type AnonymousContributionOptions = {
   recomputeListingSignals?: typeof recomputeListingSignals;
@@ -49,11 +52,13 @@ export async function submitAnonymousContribution(
   try {
     return await db.transaction(async (tx): Promise<ContributionResult> => {
       // Serialize reports for this listing before checking duplicates and limits.
-      await tx
+      const [visible] = await tx
         .select({ id: listings.id })
         .from(listings)
-        .where(eq(listings.id, input.listingId))
+        .where(and(eq(listings.id, input.listingId), publicListingCondition()))
         .for("update");
+
+      if (!visible) return { status: "not_found" };
 
       const existing = await tx
         .select({ id: userContributions.id })

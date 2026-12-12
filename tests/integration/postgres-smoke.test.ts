@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DbClient } from "@/db/client";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 const databaseConfigured = Boolean(process.env.DATABASE_URL);
 let closeDatabase: (() => Promise<unknown>) | undefined;
@@ -51,7 +51,7 @@ describe.skipIf(!databaseConfigured)("PostgreSQL smoke path", () => {
       const fixtures = await db
         .insert(listings)
         .values([
-          { ...base, evidenceSummary: "   " },
+          { ...base, evidenceSummary: " \t \n " },
           { ...base, evidenceSummary: "", reviewCountAnalyzed: 1 },
           {
             ...base,
@@ -63,14 +63,28 @@ describe.skipIf(!databaseConfigured)("PostgreSQL smoke path", () => {
         .returning();
       fixtureIds.push(...fixtures.map((listing) => listing.id));
       const visibleIds = (await getPublicListings()).map((listing) => listing.id);
+      const { default: sitemap } = await import("@/app/sitemap");
+      const paths = (await sitemap()).map(({ url }) => new URL(url).pathname);
+      expect(paths).toContain(`/listings/${fixtures[1].id}`);
       expect(visibleIds).toContain(fixtures[1].id);
       for (const index of [0, 2, 3]) {
         expect(visibleIds).not.toContain(fixtures[index].id);
+        expect(paths).not.toContain(`/listings/${fixtures[index].id}`);
         await expect(getListingDetail(fixtures[index].id)).resolves.toBeNull();
       }
       await expect(getListingDetail(fixtures[1].id)).resolves.toMatchObject({
         id: fixtures[1].id,
       });
+      const { GET } = await import("@/app/api/health/route");
+      expect((await GET()).status).toBe(200);
+      try {
+        vi.stubEnv("LAUNCH_CITY_SLUG", otherCity.slug);
+        expect((await GET()).status).toBe(503);
+        vi.stubEnv("LAUNCH_CITY_SLUG", randomUUID());
+        expect((await GET()).status).toBe(503);
+      } finally {
+        vi.unstubAllEnvs();
+      }
       await db
         .update(cities)
         .set({ isActive: true })

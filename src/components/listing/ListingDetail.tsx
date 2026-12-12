@@ -7,6 +7,7 @@ import {
   Snowflake,
 } from "lucide-react";
 import Link from "next/link";
+import { bookingDestination } from "@/lib/affiliate/AffiliateLinkBuilder";
 import type { PublicListing } from "@/lib/listings/types";
 import { AnonymousContributionForm } from "./AnonymousContributionForm";
 import { InsiderReportForm } from "./InsiderReportForm";
@@ -26,14 +27,18 @@ type ListingDetailAuthState =
 export function ListingDetail({
   listing,
   authState = { enabled: false },
+  mapHref = "/",
 }: {
   listing: PublicListing;
   authState?: ListingDetailAuthState;
+  mapHref?: string;
 }) {
+  const destination = bookingDestination(listing.affiliateUrl);
+
   return (
     <main id="main-content" className="detail-shell">
       <article className="detail-main">
-        <Link className="detail-back" href="/">
+        <Link className="detail-back" href={mapHref}>
           <ArrowLeft size={16} aria-hidden="true" />
           Back to map
         </Link>
@@ -86,7 +91,7 @@ export function ListingDetail({
           <div>
             <ExternalLink size={18} aria-hidden="true" />
             <span>Booking</span>
-            <strong>{listing.affiliateUrl ? "Tracked link" : "Unavailable"}</strong>
+            <strong>{destination ? "Tracked link" : "Unavailable"}</strong>
           </div>
         </section>
 
@@ -98,16 +103,18 @@ export function ListingDetail({
           </section>
           <section className="detail-panel booking-panel">
             <span className="eyebrow">Booking path</span>
-            <h2>Open Booking.com</h2>
+            <h2>
+              {destination ? `Book on ${destination}` : "Booking link unavailable"}
+            </h2>
             <p className="evidence">
               Confirm the exact room&apos;s AC setup before checkout.
             </p>
-            {listing.affiliateUrl ? (
+            {destination ? (
               <a
                 className="booking-link"
                 href={`/api/affiliate-click?id=${listing.id}`}
               >
-                Open Booking.com
+                Open {destination}
                 <ExternalLink size={16} aria-hidden="true" />
               </a>
             ) : null}
@@ -158,9 +165,12 @@ export function ListingDetail({
 }
 
 function formatDetailSummary(listing: PublicListing) {
-  const acType = listing.acType
-    ? `${formatAcType(listing.acType)} AC`
-    : "AC type not confirmed";
+  const acType =
+    listing.acType === "none"
+      ? "No AC"
+      : listing.acType
+        ? `${formatAcType(listing.acType)} AC`
+        : "AC type not confirmed";
   const mentionCount = formatCoolingMentionCount(listing.reviewCountAnalyzed);
 
   if (listing.guestSignalStatus === "unverified") {

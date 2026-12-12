@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildFilterQuery,
-  parseListingFilters,
-} from "@/lib/listings/listingFilters";
+import { buildFilterQuery, parseListingFilters } from "@/lib/listings/listingFilters";
 
 describe("listing filters", () => {
+  it("drops blank or non-finite scores while preserving zero", () => {
+    for (const score of [" ", "NaN", "Infinity", "-Infinity"]) {
+      expect(parseListingFilters({ score }).minScore).toBeUndefined();
+    }
+    expect(parseListingFilters({ score: "0" }).minScore).toBe(0);
+  });
+
   it("parses valid bounding boxes from query params", () => {
     expect(
       parseListingFilters({

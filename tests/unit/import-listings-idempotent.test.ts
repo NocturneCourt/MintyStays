@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cities,
   coolingExtractions,
@@ -42,6 +42,70 @@ const seedListing: SeedListing = {
 };
 
 describe("importListings idempotency", () => {
+  it.each([
+    ["missing source URL", [{ ...seedListing, sourceUrl: undefined }]],
+    [
+      "duplicate natural key",
+      [seedListing, { ...seedListing, name: "Another name", source: "other-label" }],
+    ],
+    ["unreviewed draft", [{ ...seedListing, evidenceSource: { paraphrased: false } }]],
+    [
+      "invalid editorial status",
+      [{ ...seedListing, editorial: { editorVerified: true } }],
+    ],
+    [
+      "invalid later row",
+      [
+        seedListing,
+        { ...seedListing, sourceUrl: "https://www.booking.com/other", lat: 100 },
+      ],
+    ],
+    [
+      "invalid calendar date",
+      [
+        {
+          ...seedListing,
+          reviewExcerpts: [{ text: "Cold room", authoredAt: "2026-02-30" }],
+        },
+      ],
+    ],
+    ["wrong requested city", [{ ...seedListing, citySlug: "porto" }]],
+    ["missing city metadata", [{ ...seedListing, city: undefined }]],
+    ["empty batch", []],
+    [
+      "non-cooling reviews only",
+      [
+        {
+          ...seedListing,
+          evidenceSummary: undefined,
+          reviewExcerpts: [{ text: "Breakfast was excellent." }],
+        },
+      ],
+    ],
+  ])("rejects %s before starting a write transaction", async (_label, rows) => {
+    const transaction = vi.fn();
+    const recomputeListingSignals = vi.fn();
+    const adapter: ListingSourceAdapter = {
+      sourceName: "manual",
+      async importCity() {
+        return rows as SeedListing[];
+      },
+    };
+
+    await expect(
+      importListingsFromSource(
+        adapter,
+        { citySlug: "lisbon" },
+        {
+          db: { transaction },
+          recomputeListingSignals,
+        },
+      ),
+    ).rejects.toThrow();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(recomputeListingSignals).not.toHaveBeenCalled();
+  });
+
   it("retains non-cooling raw evidence without projecting it into Guest Signal", async () => {
     const state = createImportMockDb();
     const adapter: ListingSourceAdapter = {

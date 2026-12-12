@@ -17,13 +17,13 @@ export type ListingBounds = {
 export function parseListingFilters(
   params: Record<string, string | string[] | undefined>,
 ): ListingFilters {
-  const score = first(params.score);
+  const score = parseNumber(first(params.score));
   const type = first(params.type);
   const trustTier = first(params.trustTier);
   const bounds = parseBounds(params);
 
   return {
-    minScore: score ? clamp(Number(score), 0, 100) : undefined,
+    minScore: score == null ? undefined : Math.min(100, Math.max(0, Math.round(score))),
     type: type === "hotel" || type === "str" ? type : undefined,
     trustTier: isTrustTier(trustTier) ? trustTier : undefined,
     bounds,
@@ -48,11 +48,6 @@ export function buildFilterQuery(filters: ListingFilters) {
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
-}
-
-function clamp(value: number, min: number, max: number) {
-  if (Number.isNaN(value)) return undefined;
-  return Math.min(max, Math.max(min, Math.round(value)));
 }
 
 function isTrustTier(value?: string): value is ListingFilters["trustTier"] {
@@ -91,7 +86,7 @@ function parseBounds(
 }
 
 function parseNumber(value?: string) {
-  if (!value) return undefined;
+  if (!value?.trim()) return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
